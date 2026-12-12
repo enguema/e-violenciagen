@@ -91,9 +91,7 @@
                             px-3 py-2">
 
                             Registrado:
-                            @Model.FechaRegistro
-                            .ToLocalTime()
-                            .ToString("dd/MM/yyyy")
+                            @Model.FechaRegistro.ToLocalTime().ToString("dd/MM/yyyy")
                         </span>
 
                     </div>

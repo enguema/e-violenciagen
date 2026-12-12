@@ -35,13 +35,23 @@ public class ActuacionParticipanteConfiguration
 
 
         // =====================================================
-        // PERSONA / INSTITUCIÓN
+        // USUARIO PROFESIONAL
         // =====================================================
 
-        builder.HasOne(x => x.PersonaInstitucion)
-            .WithMany(x => x.ParticipacionesActuaciones)
+        /*
+         * El participante es un usuario de la aplicación
+         * (profesional institucional), por lo que UsuarioId
+         * es la clave foránea hacia AspNetUsers.
+         *
+         * Debe configurarse explícitamente: si se omite,
+         * EF crea una columna oculta (UsuarioId1) porque
+         * el nombre UsuarioId ya está ocupado por otra
+         * relación y el alta falla al guardar.
+         */
+        builder.HasOne(x => x.Usuario)
+            .WithMany()
             .HasForeignKey(x => x.UsuarioId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Cascade);
 
 
         builder.Property(x => x.RolEnActuacion)

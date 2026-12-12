@@ -25,8 +25,6 @@ public class ActuacionParticipante
     public Guid UsuarioId { get; set; }
     public ApplicationUser Usuario { get; set; } = null!;
 
-    public PersonaInstitucion PersonaInstitucion { get; set; } = null!;
-
 
     // =========================================================
     // FUNCIÓN DENTRO DE LA ACTUACIÓN

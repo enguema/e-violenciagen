@@ -1,4 +1,6 @@
+using e_violenciagen.Dtos.Common;
 using e_violenciagen.ViewModels;
+using e_violenciagen.ViewModels.Common;
 using e_violenciagen.ViewModels.Casos;
 using OpcionCatalogoViewModel = e_violenciagen.ViewModels.Casos.OpcionCatalogoViewModel;
 
@@ -17,6 +19,18 @@ public interface ICasoService
     /// Obtiene el listado resumido de expedientes.
     /// </summary>
     Task<IReadOnlyList<CasoIndexItemViewModel>> GetAllAsync(CancellationToken cancellationToken = default);
+
+
+    /// <summary>
+    /// Atiende las solicitudes AJAX generadas por el
+    /// DataTable server-side del listado de expedientes.
+    ///
+    /// La búsqueda, la ordenación y la paginación se
+    /// realizan en PostgreSQL.
+    /// </summary>
+    Task<DataTableResponse<CasoIndexItemViewModel>> GetDataTableAsync(
+        DataTableRequest request,
+        CancellationToken cancellationToken = default);
 
 
     /// <summary>

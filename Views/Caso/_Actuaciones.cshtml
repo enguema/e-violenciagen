@@ -113,9 +113,7 @@
 
                                         <div class="text-muted small">
 
-                                            @actuacion.FechaActuacion
-                                                .ToLocalTime()
-                                                .ToString("dd/MM/yyyy HH:mm")
+                                            @actuacion.FechaActuacion.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
 
                                         </div>
 
@@ -216,7 +214,7 @@
                                                                        btn-outline-danger
                                                                        btn-sm"
                                                                 data-bs-toggle="modal"
-                                                                data-bs-target="#quitarParticipante_@participante.Id">
+                                                                data-bs-target="#quitarParticipante_@actuacion.Id@participante.UsuarioId">
 
                                                             Quitar
 
@@ -230,7 +228,7 @@
                                                          ========================== -->
 
                                                     <div class="modal fade"
-                                                         id="quitarParticipante_@participante.Id"
+                                                         id="quitarParticipante_@actuacion.Id@participante.UsuarioId"
                                                          tabindex="-1"
                                                          aria-hidden="true">
 

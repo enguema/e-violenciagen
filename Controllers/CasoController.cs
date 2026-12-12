@@ -1,6 +1,7 @@
 using e_violenciagen.Aplication.Casos;
 using e_violenciagen.Models;
 using e_violenciagen.ViewModels.Casos;
+using e_violenciagen.ViewModels.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -32,11 +33,65 @@ public class CasoController : Controller
     // =========================================================
     //[Authorize(Policy = PermisosSistema.Casos.Ver)]
     [HttpGet]
-    public async Task<IActionResult> Index(CancellationToken cancellationToken)
+    public IActionResult Index()
     {
-        var casos = await _casoService.GetAllAsync(cancellationToken);
+        /*
+         * Esta acción NO carga los expedientes.
+         *
+         * El DataTable los solicitará mediante AJAX a la
+         * acción DataTable.
+         */
+        return View();
+    }
 
-        return View(casos);
+
+    // =========================================================
+    // DATATABLE SERVER SIDE
+    // =========================================================
+
+    /// <summary>
+    /// Atiende las solicitudes AJAX generadas por DataTables
+    /// cuando serverSide = true.
+    ///
+    /// La búsqueda, la ordenación y la paginación ocurren
+    /// posteriormente en CasoService/PostgreSQL.
+    /// </summary>
+    //[Authorize(Policy = PermisosSistema.Casos.Ver)]
+    [HttpPost]
+    public async Task<IActionResult> DataTable(
+        DataTableRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _casoService
+                .GetDataTableAsync(
+                    request,
+                    cancellationToken);
+
+            return Json(result);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Error al obtener el listado de expedientes.");
+
+            /*
+             * DataTables espera una respuesta JSON.
+             *
+             * No devolvemos detalles internos de la
+             * excepción al navegador.
+             */
+            return StatusCode(
+                StatusCodes.Status500InternalServerError,
+                new
+                {
+                    success = false,
+                    message =
+                        "No se pudo obtener el listado de expedientes."
+                });
+        }
     }
 
     // =========================================================
@@ -526,7 +581,7 @@ public class CasoController : Controller
     //Quitar participante de una actuación
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Policy = "Casos.Editar")]
+    [Authorize(Policy = PermisosSistema.Casos.Editar)]
     public async Task<IActionResult> QuitarParticipanteActuacion(
     QuitarParticipanteActuacionViewModel model,
     CancellationToken cancellationToken)

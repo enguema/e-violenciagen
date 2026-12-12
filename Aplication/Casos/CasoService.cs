@@ -1,7 +1,9 @@
 using System.Data;
 using e_violenciagen.Data;
+using e_violenciagen.Dtos.Common;
 using e_violenciagen.Models;
 using e_violenciagen.ViewModels;
+using e_violenciagen.ViewModels.Common;
 using e_violenciagen.ViewModels.Casos;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -24,10 +26,7 @@ public class CasoService : ICasoService
     }
 
     //agregar victimas
-    public async Task AgregarVictimaAsync(
-    Guid casoId,
-    Guid personaId,
-    CancellationToken cancellationToken = default)
+    public async Task AgregarVictimaAsync(Guid casoId, Guid personaId, CancellationToken cancellationToken = default)
     {
         /*
          * 1. Comprobamos que el caso realmente exista.
@@ -114,10 +113,7 @@ public class CasoService : ICasoService
     }
 
     //Agregar presunto agresor
-    public async Task AgregarPresuntoAgresorAsync(
-    Guid casoId,
-    Guid personaId,
-    CancellationToken cancellationToken = default)
+    public async Task AgregarPresuntoAgresorAsync(Guid casoId, Guid personaId, CancellationToken cancellationToken = default)
     {
         /*
          * 1. Verificamos que el expediente exista.
@@ -236,6 +232,210 @@ public class CasoService : ICasoService
             })
 
             .ToListAsync(cancellationToken);
+    }
+
+
+    // =========================================================
+    // DATATABLE SERVER SIDE
+    // =========================================================
+
+    /// <summary>
+    /// Atiende las peticiones AJAX del DataTable de
+    /// expedientes cuando serverSide = true.
+    ///
+    /// Toda la búsqueda, la ordenación y la paginación
+    /// ocurren en PostgreSQL: el navegador únicamente
+    /// recibe la página solicitada.
+    /// </summary>
+    public async Task<DataTableResponse<CasoIndexItemViewModel>> GetDataTableAsync(
+        DataTableRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        /*
+         * Nunca confiamos ciegamente en los valores
+         * enviados por el navegador.
+         */
+        int start = Math.Max(request.Start, 0);
+
+        int pageSize = request.Length switch
+        {
+            <= 0 => 10,
+            > 100 => 100,
+            _ => request.Length
+        };
+
+
+        // =====================================================
+        // CONSULTA BASE
+        // =====================================================
+
+        /*
+         * El listado es de solo lectura, por lo que no
+         * necesitamos seguimiento de entidades.
+         */
+        IQueryable<Caso> query = _dbContext.Casos
+            .AsNoTracking()
+
+
+            // El listado únicamente muestra expedientes
+            // activos.
+            .Where(c => c.Activo);
+
+
+        // =====================================================
+        // TOTAL SIN FILTRO
+        // =====================================================
+
+        int recordsTotal =
+            await query.CountAsync(cancellationToken);
+
+
+        // =====================================================
+        // BÚSQUEDA GLOBAL
+        // =====================================================
+
+        string? search = request.SearchValue?.Trim();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            /*
+             * ILike es específico de PostgreSQL y permite
+             * buscar sin distinguir mayúsculas de
+             * minúsculas.
+             */
+            string pattern = $"%{search}%";
+
+            query = query.Where(c =>
+                EF.Functions.ILike(
+                    c.CodigoCaso,
+                    pattern) ||
+
+                EF.Functions.ILike(
+                    c.EstadoCaso.Nombre,
+                    pattern));
+        }
+
+
+        // =====================================================
+        // TOTAL DESPUÉS DEL FILTRO
+        // =====================================================
+
+        int recordsFiltered;
+
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            /*
+             * Sin búsqueda ambos valores son idénticos y
+             * evitamos un segundo COUNT innecesario.
+             */
+            recordsFiltered = recordsTotal;
+        }
+        else
+        {
+            recordsFiltered =
+                await query.CountAsync(cancellationToken);
+        }
+
+
+        // =====================================================
+        // ORDENACIÓN
+        // =====================================================
+
+        bool descending = string.Equals(
+                request.OrderDirection,
+                "desc",
+                StringComparison.OrdinalIgnoreCase);
+
+        /*
+         * Mapeamos nosotros mismos los índices enviados
+         * por DataTables.
+         *
+         * Nunca utilizamos un nombre de columna enviado
+         * desde el navegador para construir SQL.
+         *
+         * Distribución de columnas del listado:
+         *
+         * 0 -> Expediente
+         * 1 -> Registro
+         * 2 -> Estado
+         * 3 -> Víctimas
+         * 4 -> Presuntos agresores
+         * 5 -> Actuaciones
+         * 6 -> Documentos
+         * 7 -> Acciones
+         *
+         * Los contadores y Acciones no son ordenables.
+         */
+        query = request.OrderColumn switch
+        {
+            0 => descending
+                ? query.OrderByDescending(c => c.CodigoCaso)
+                : query.OrderBy(c => c.CodigoCaso),
+
+            2 => descending
+                ? query.OrderByDescending(c => c.EstadoCaso.Nombre)
+                : query.OrderBy(c => c.EstadoCaso.Nombre),
+
+            /*
+             * Por defecto mostramos primero los expedientes
+             * registrados más recientemente.
+             */
+            _ => descending
+                ? query.OrderBy(c => c.FechaRegistro)
+                : query.OrderByDescending(c => c.FechaRegistro)
+        };
+
+
+        // =====================================================
+        // PAGINACIÓN + PROYECCIÓN
+        // =====================================================
+
+        /*
+         * Skip y Take se ejecutan antes de ToListAsync():
+         * PostgreSQL solamente devuelve la página pedida.
+         */
+        List<CasoIndexItemViewModel> data = await query
+            .Skip(start)
+            .Take(pageSize)
+            .Select(c => new CasoIndexItemViewModel
+            {
+                Id = c.Id,
+                CodigoCaso = c.CodigoCaso,
+                FechaRegistro = c.FechaRegistro,
+                FechaHecho = c.FechaHecho,
+
+                Estado = c.EstadoCaso.Nombre,
+
+                NumeroVictimas = c.Victimas.Count(),
+
+                NumeroPresuntosAgresores =
+                    c.PresuntosAgresores.Count(),
+
+                NumeroActuaciones =
+                    c.Actuaciones.Count(a => a.Activo),
+
+                NumeroDocumentos =
+                    c.Documentos.Count(d => d.Activo)
+            })
+            .ToListAsync(cancellationToken);
+
+
+        // =====================================================
+        // RESPUESTA
+        // =====================================================
+
+        return new DataTableResponse<CasoIndexItemViewModel>
+        {
+            Draw = request.Draw,
+
+            RecordsTotal = recordsTotal,
+
+            RecordsFiltered = recordsFiltered,
+
+            Data = data
+        };
     }
 
 
@@ -420,9 +620,9 @@ public class CasoService : ICasoService
                     .ThenBy(p => p.Usuario.Apellidos)
                     .Select(p => new ActuacionParticipanteViewModel
                     {
-                        //Id = p.Id,
+                        Id = p.UsuarioId,
 
-                        //UsuarioId = p.UsuarioId,
+                        UsuarioId = p.UsuarioId.ToString(),
 
                         NombreCompleto =
                             p.Usuario.Nombre + " " +
@@ -1831,13 +2031,11 @@ public class CasoService : ICasoService
 
     public async Task AgregarParticipanteActuacionAsync(Guid actuacionId, Guid usuarioId, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(usuarioId.ToString()))
+        if (usuarioId == Guid.Empty)
         {
             throw new InvalidOperationException(
                 "Debe seleccionar un participante.");
         }
-
-
         // =====================================================
         // 1. OBTENER LA ACTUACIÓN
         // =====================================================
@@ -1891,7 +2089,7 @@ public class CasoService : ICasoService
         // 4. VALIDAR INSTITUCIÓN
         // =====================================================
 
-        if (usuario.InstitucionId != Guid.Empty || usuario.InstitucionId != actuacion.InstitucionId)
+        if (usuario.InstitucionId == Guid.Empty || usuario.InstitucionId != actuacion.InstitucionId)
         {
             throw new InvalidOperationException(
                 "El usuario seleccionado no pertenece a la institución responsable de esta actuación.");
@@ -1965,9 +2163,7 @@ public class CasoService : ICasoService
     }
 
     public async Task<List<ParticipanteOpcionViewModel>>
-    ObtenerParticipantesDisponiblesAsync(
-        Guid actuacionId,
-        CancellationToken cancellationToken = default)
+    ObtenerParticipantesDisponiblesAsync(Guid actuacionId, CancellationToken cancellationToken = default)
     {
         // =====================================================
         // 1. OBTENER ACTUACIÓN
@@ -2040,11 +2236,7 @@ public class CasoService : ICasoService
 
     // Evita que una misma persona pueda figurar simultáneamente
     // como víctima y presunto agresor en un mismo caso.
-    private async Task ValidarQueNoExistaConflictoDeRolesAsync(
-    Guid casoId,
-    Guid personaId,
-    bool seAgregaComoVictima,
-    CancellationToken cancellationToken = default)
+    private async Task ValidarQueNoExistaConflictoDeRolesAsync(Guid casoId, Guid personaId, bool seAgregaComoVictima, CancellationToken cancellationToken = default)
     {
         if (seAgregaComoVictima)
         {
@@ -2203,8 +2395,7 @@ public class CasoService : ICasoService
         return persona;
     }
 
-    private static DateTime ConvertirFechaActuacionAUtc(
-    DateTime fechaLocal)
+    private static DateTime ConvertirFechaActuacionAUtc(DateTime fechaLocal)
     {
         /*
          * datetime-local del navegador no incluye zona horaria.
